@@ -1,21 +1,21 @@
 """Accommodation orchestration and exports, without inventory APIs or bookings."""
-import csv
 from dataclasses import asdict
-import json
 from uuid import uuid4
 
 from ..connectors.web.vueling import VuelingWeb
 from ..core import now, money
+from ..reports import write_json, write_csv
 from ..http import Client, ProviderError
 from .catalog import AUTOMATIC, catalog, search_url
 from .extract import html_properties
 from .models import LodgingSearch
 
 
-def run_lodging(search, providers=None, budget=5, fetch=None):
+def run_lodging(search, providers=None, budget=None, fetch=None):
     providers=list(dict.fromkeys(providers if providers is not None else AUTOMATIC))
     if not providers or any(name not in AUTOMATIC for name in providers):
         raise ValueError('Elige fuentes HTML de alojamiento válidas.')
+    budget = len(providers) if budget is None else budget
     if type(budget) is not int or not 1 <= budget <= 10:
         raise ValueError('Presupuesto HTTP: 1–10 consultas.')
     client=Client(budget=budget,timeout=12)
@@ -54,16 +54,16 @@ def catalog_city(search):
 def export_lodging(report,directory):
     directory.mkdir(parents=True,exist_ok=True)
     target=directory/('lodging-'+report['id']+'.json')
-    target.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     fields=['provider','property','amount','currency','price_basis','scope','checkin','checkout','adults','rooms',
             'requested_destination','requested_checkin','requested_checkout','requested_adults','requested_rooms',
             'rating_10','review_count','address','observed_at','link','warnings']
-    with target.with_suffix('.csv').open('w',encoding='utf-8-sig',newline='') as file:
-        writer=csv.DictWriter(file,fieldnames=fields,extrasaction='ignore');writer.writeheader()
-        for item in report['observations']:
-            row=item|{'requested_'+key:report['search'][key] for key in ('destination','checkin','checkout','adults','rooms')}
-            row['warnings']=';'.join(item['warnings'])
-            writer.writerow({key:"'"+str(value) if isinstance(value,str) and value.startswith(('=','+','-','@','\t','\r')) else value for key,value in row.items()})
+    rows=[]
+    for item in report['observations']:
+        row=item|{'requested_'+key:report['search'][key] for key in ('destination','checkin','checkout','adults','rooms')}
+        row['warnings']=';'.join(item['warnings'])
+        rows.append(row)
+    write_csv(target.with_suffix('.csv'),rows,fields)
+    write_json(target,report)
     return target
 
 

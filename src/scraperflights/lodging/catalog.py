@@ -3,18 +3,18 @@ from urllib.parse import urlencode
 
 CITIES = {
     'BCN': {'name':'Barcelona', 'country':'es', 'trip':219, 'kayak':22567, 'expedia':179992,
-            'hotels':453494, 'hotel_slug':'barcelona-espana'},
+            'hotels':444495, 'hotel_slug':'barcelona-espana'},
     'MAD': {'name':'Madrid', 'country':'es', 'trip':357, 'kayak':32213, 'expedia':178281,
             'hotels':457987, 'hotel_slug':'madrid-espana'},
     'MTY': {'name':'Monterrey', 'country':'mx', 'trip':3697, 'kayak':464, 'expedia':2448,
             'hotels':829675, 'hotel_slug':'monterrey-mexico'},
 }
 AUTOMATIC = {'booking':'Booking.com', 'expedia':'Expedia', 'hotels':'Hoteles.com',
-             'tripcom':'Trip.com', 'kayak':'KAYAK'}
+             'tripcom':'Trip.com', 'kayak':'KAYAK', 'momondo':'momondo', 'trabber':'Trabber Hoteles'}
 MANUAL = {
     'Agoda':'https://www.agoda.com/es-es/', 'Airbnb':'https://www.airbnb.es/',
     'Vrbo':'https://www.vrbo.com/es-es/', 'Hostelworld':'https://www.hostelworld.com/',
-    'Trivago':'https://www.trivago.es/', 'momondo':'https://www.momondo.es/hoteles',
+    'Trivago':'https://www.trivago.es/',
     'Google Hotels':'https://www.google.com/travel/hotels', 'Skyscanner Hoteles':'https://www.skyscanner.es/hoteles',
     'Despegar':'https://www.despegar.com.mx/hoteles/', 'Destinia':'https://destinia.com/',
     'Central de Reservas':'https://www.centraldereservas.com/', 'Atrápalo':'https://www.atrapalo.com/hoteles/',
@@ -41,6 +41,12 @@ def search_url(provider, search):
     if provider == 'tripcom':
         return f'https://es.trip.com/hotels/{slug}-hotels-list-{city["trip"]}/?' + urlencode(dates | {
             'adult':search.adults,'crn':search.rooms,'curr':'EUR'})
+    if provider == 'momondo':
+        return f'https://www.momondo.es/hoteles/{slug}?' + urlencode(dates | {
+            'adults':search.adults,'rooms':search.rooms,'currency':'EUR'})
+    if provider == 'trabber':
+        path={'BCN':'espana-es/barcelona-3128760', 'MAD':'espana-es/madrid-3117735', 'MTY':'mexico-mx/monterrey-3995465'}[search.destination]
+        return f'https://www.trabber.es/hoteles/{path}/?' + urlencode(dates | {'adults':search.adults,'rooms':search.rooms})
     if provider == 'kayak':
         return f'https://www.kayak.es/Hoteles-en-{city["name"]}.{city["kayak"]}.hotel.ksp?' + urlencode(dates | {
             'adults':search.adults,'rooms':search.rooms,'currency':'EUR'})

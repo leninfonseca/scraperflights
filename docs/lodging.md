@@ -10,13 +10,14 @@ Para vuelos nocturnos o con llegada al día siguiente, corrige la entrada. No se
 |---|---|---|
 | HTML automático | Booking.com | Tarjetas identificadas y enlaces de hoteles publicados en la página de ciudad; precios solo si están dentro de la tarjeta |
 | HTML automático | Trip.com | Hoteles JSON-LD y tarjetas HTML con referencias por noche y reseñas |
-| HTML automático | KAYAK | Hoteles JSON-LD, `priceRange` orientativo y reseñas con escala explícita |
+| HTML automático | KAYAK y momondo | Hoteles JSON-LD, `priceRange` orientativo y reseñas con escala explícita |
 | HTML automático | Expedia, Hoteles.com | Hoteles JSON-LD/tarjetas reconocidas y enlaces de alojamientos del contenido público; pueden devolver solo descubrimiento sin precio |
-| Directorio manual | 32 webs y cadenas | Enlaces adicionales, sin extracción automática ni fechas preseleccionadas |
+| HTML automático | Trabber Hoteles | Tarjetas de hoteles con precio y valoración explícita; mínimos sin fechas, unidad desconocida si la tarjeta no la indica |
+| Directorio manual | 31 webs y cadenas | Enlaces adicionales, sin extracción automática ni fechas preseleccionadas |
 
-Las ciudades iniciales son Barcelona, Madrid y Monterrey. Los parámetros de fechas, adultos y habitaciones se envían a las cinco fuentes HTTP. Una web puede ignorarlos, devolver una página editorial, otra moneda o requerir JavaScript para inventario. Por eso **fechas en URL no equivalen a precio para la estancia**. No se usa ninguna API de inventario, se inicia sesión ni se eluden verificaciones.
+Las ciudades iniciales son Barcelona, Madrid y Monterrey. Los parámetros de fechas, adultos y habitaciones se envían a las siete fuentes HTTP. Una web puede ignorarlos, devolver una página editorial, otra moneda o requerir JavaScript para inventario. Por eso **fechas en URL no equivalen a precio para la estancia**. No se usa ninguna API de inventario, se inicia sesión ni se eluden verificaciones.
 
-El directorio incluye Agoda, Airbnb, Vrbo, Hostelworld, Trivago, momondo, Google Hotels, Skyscanner Hoteles, Despegar, Destinia, Central de Reservas, Atrápalo, Logitravel, Rumbo, lastminute.com, eDreams, Priceline, Orbitz, Travelocity, HotelsCombined, HRS, Traveloka y cadenas Marriott, Hilton, IHG, Accor, NH, Meliá, Barceló, Fiesta Americana, Best Western y Wyndham. Es un directorio de marcas conocidas; no se certifica su reputación ni que todas cubran cada ciudad. No promete cobertura de todo el mercado. Varias marcas pueden compartir inventario.
+El directorio incluye Agoda, Airbnb, Vrbo, Hostelworld, Trivago, Google Hotels, Skyscanner Hoteles, Despegar, Destinia, Central de Reservas, Atrápalo, Logitravel, Rumbo, lastminute.com, eDreams, Priceline, Orbitz, Travelocity, HotelsCombined, HRS, Traveloka y cadenas Marriott, Hilton, IHG, Accor, NH, Meliá, Barceló, Fiesta Americana, Best Western y Wyndham. Es un directorio de marcas conocidas; no se certifica su reputación ni que todas cubran cada ciudad. No promete cobertura de todo el mercado. Varias marcas pueden compartir inventario.
 
 ## Precios, reseñas y límites
 
@@ -44,8 +45,20 @@ py -m scraperflights.cli lodging --destination BCN --date 2027-01-15 --checkout 
 py -m scraperflights.cli lodging --destination MTY --date 2027-01-15 --return-date 2027-01-20 --checkin 2027-01-16 --adults 2 --rooms 1
 ```
 
-`--checkin` y `--checkout` sobrescriben las fechas por defecto. `--budget` limita consultas HTTP (1–10; cinco por defecto). Las fuentes se consultan secuencialmente con tiempo máximo por petición y guardan errores sin cancelar las restantes.
+`--checkin` y `--checkout` sobrescriben las fechas por defecto. `--budget` limita consultas HTTP (1–10; por defecto, una petición por cada fuente seleccionada, siete si se eligen todas). Las fuentes se consultan secuencialmente con tiempo máximo por petición y guardan errores sin cancelar las restantes.
 
 ## Comprobación
 
 El 24 de noviembre de 2026 se descargaron con HTTP 200 las páginas de Monterrey de las cinco fuentes con parámetros del 15 al 20 de enero de 2027. Se reconocieron alojamientos en todas; Trip.com y KAYAK publicaron referencias generales de precio. Booking, Expedia y Hoteles.com aportaron descubrimiento sin precio con los lectores actuales. No se confirmó disponibilidad para esas fechas. No se han comprobado todas las combinaciones de ciudad, fechas u ocupación. Las pruebas de regresión usan HTML sintético y separan moneda, unidad, fechas y ocupación.
+
+
+### Revisión del 2 de diciembre de 2026
+
+Se añadieron momondo y Trabber Hoteles como lectores HTML. Ambas páginas de Monterrey devolvieron HTTP 200 y referencias por alojamiento. Las consultas reales reconocieron 31 y 20 observaciones respectivamente. Son precios orientativos sin estancia confirmada; no se convirtieron en totales para las fechas solicitadas. Las rutas de Trabber para Barcelona y Madrid se contrastaron con sus páginas públicas, sin validar inventario.
+
+Se corrigió la eliminación de duplicados: ahora se conservan precios distintos, monedas distintas e identificadores/nombres de tarifa distintos del mismo hotel. Los datos de reseñas se combinan sin sustituir el precio de otra tarifa. Los textos tachados u ocultos se excluyen y una tarjeta de Trip.com solo se etiqueta por noche si declara «1 noche». Las ofertas con `priceValidUntil` caducado o mal formado se descartan. Las fechas de validez del precio nunca se interpretan como fechas de estancia.
+
+El presupuesto predeterminado se ajusta al número de fuentes seleccionadas: añadir una web no provoca que se omitan las últimas por mantener un límite fijo de cinco consultas.
+
+
+Se corrigió también el identificador de Barcelona en Hoteles.com: la URL anterior redirigía a la portada aunque devolviera HTTP 200. Se comprobó el destino correcto. Los diagnósticos HTTP registran ahora si hubo redirección y el host/ruta finales, sin guardar parámetros de consulta en esos campos.

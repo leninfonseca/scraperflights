@@ -61,3 +61,8 @@ class SwissWeb(LufthansaGroupWeb):
 class BrusselsWeb(LufthansaGroupWeb):
     name, seller, brand = 'brussels-web', 'Brussels Airlines', 'Brussels Airlines'
     route_url = 'https://www.brusselsairlines.com/lhg/es/es/o-d/cy-cy/{origin}-{destination}'
+
+
+class AustrianWeb(LufthansaGroupWeb):
+    name, seller, brand = 'austrian-web', 'Austrian Airlines', 'Austrian Airlines'
+    route_url = 'https://www.austrian.com/lhg/es/en/o-d/cy-cy/{origin}-{destination}'

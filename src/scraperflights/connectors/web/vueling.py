@@ -2,6 +2,7 @@
 import gzip
 import re
 import time
+from urllib.parse import urlsplit
 from http.cookiejar import CookieJar
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
@@ -76,6 +77,9 @@ class VuelingWeb:
             text = html.casefold()
             if 'cf_chl_' in text or 'just a moment...' in text or '<title>access denied' in text:
                 raise ProviderError('web_access_blocked')
+            final_url = getattr(response, 'geturl', lambda: url)()
+            location = urlsplit(final_url)
+            self.fetch_diagnostics.update(redirected=final_url != url, final_host=location.hostname, final_path=location.path)
             self.fetch_diagnostics.update(http_status=getattr(response, 'status', 200),
                 bytes=len(content), charset=charset, content_type=content_type)
             return html

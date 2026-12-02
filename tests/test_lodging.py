@@ -32,7 +32,7 @@ class LodgingTests(TestCase):
 
     def test_dated_urls_and_manual_directory_are_distinct(self):
         sources=catalog(self.search)
-        self.assertEqual(sum(row['method']=='html' for row in sources),5)
+        self.assertEqual(sum(row['method']=='html' for row in sources),7)
         self.assertGreaterEqual(sum(row['method']=='manual' for row in sources),30)
         for row in sources:
             if row['method']=='html':

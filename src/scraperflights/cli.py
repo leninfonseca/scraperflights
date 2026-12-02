@@ -1,5 +1,5 @@
 import argparse
-import csv
+from contextlib import closing
 import json
 from dataclasses import asdict
 from datetime import date, timedelta
@@ -12,6 +12,7 @@ from .connectors.web.ground import BlaBlaCarWeb, TrainlineWeb, OmioTrainWeb, Omi
 from .catalog import sources
 from .airports import AIRPORTS, destination_for, direct_for
 from .profiles import DEVICES
+from .reports import write_json, write_csv
 from .lodging.models import LodgingSearch
 from .lodging.catalog import AUTOMATIC as LODGING_PROVIDERS
 from .lodging.service import run_lodging, export_lodging
@@ -20,12 +21,12 @@ from .connectors.web.vueling import VuelingWeb
 from .connectors.browser.vueling import VuelingBrowser
 from .connectors.feeds.file import FileFeed
 
-from .connectors.web.mexico import AeromexicoWeb, LufthansaWeb, SwissWeb, BrusselsWeb
+from .connectors.web.mexico import AeromexicoWeb, LufthansaWeb, SwissWeb, BrusselsWeb, AustrianWeb
 from .connectors.web.agency import TripComWeb, RumboWeb, LiligoWeb, KayakWeb, MomondoWeb, WegoWeb
 from .connectors.web.routes import IberiaWeb, AirEuropaWeb, KiwiWeb, TrabberWeb
 
 WEB_CONNECTORS = (VuelingWeb, IberiaWeb, AirEuropaWeb, KiwiWeb, TrabberWeb,
-                  TripComWeb, RumboWeb, LiligoWeb, KayakWeb, MomondoWeb, WegoWeb, AeromexicoWeb, LufthansaWeb, SwissWeb, BrusselsWeb, VuelingBrowser)
+                  TripComWeb, RumboWeb, LiligoWeb, KayakWeb, MomondoWeb, WegoWeb, AeromexicoWeb, LufthansaWeb, SwissWeb, BrusselsWeb, AustrianWeb, VuelingBrowser)
 DEFAULT_WEB_PROVIDERS = tuple(c.name for c in WEB_CONNECTORS if c is not VuelingBrowser)
 GROUND_CONNECTORS = (BlaBlaCarWeb, TrainlineWeb, OmioTrainWeb, OmioBusWeb)
 CONNECTORS = (Amadeus, Skyscanner, *WEB_CONNECTORS, *GROUND_CONNECTORS)
@@ -115,19 +116,16 @@ def run_search(search, provider_names, sellers, budget=40, top=5, feed=None, pro
 def export(run, directory):
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / (run['id'] + '.json')
-    target.write_text(json.dumps(run, ensure_ascii=False, indent=2), encoding='utf-8')
     fields = ['origin', 'destination', 'departure', 'return_date', 'adults', 'cabin_bags',
-              'checked_bags', 'scope', 'transport_mode', 'journey_leg', 'provider', 'seller', 'amount', 'currency', 'total', 'observed_at', 'verified_at', 'link', 'exclusion_reasons']
-    with target.with_suffix('.csv').open('w', newline='', encoding='utf-8') as f:
-        writer = csv.DictWriter(f, fieldnames=fields, extrasaction='ignore')
-        writer.writeheader()
-        for offer in run['ranked'] + run['pending']:
-            row = run['search'] | offer
-            row['scope'] = next((warning for warning in offer.get('warnings', [])
-                                 if warning.startswith('indicative_')), 'unclassified')
-            # Protect spreadsheet consumers from formula injection.
-            writer.writerow({k: ("'" + str(v) if str(v).startswith(('=', '+', '-', '@')) else v)
-                             for k, v in row.items() if k in fields})
+              'checked_bags', 'direct', 'scope', 'transport_mode', 'journey_leg', 'provider', 'seller', 'amount', 'currency', 'total', 'observed_at', 'verified_at', 'link', 'exclusion_reasons']
+    rows = []
+    for offer in run['ranked'] + run['pending']:
+        row = run['search'] | offer
+        row['scope'] = next((warning for warning in offer.get('warnings', [])
+                             if warning.startswith('indicative_')), 'unclassified')
+        rows.append(row)
+    write_csv(target.with_suffix('.csv'), rows, fields)
+    write_json(target, run)
     return target
 
 
@@ -165,7 +163,7 @@ def main(argv=None):
     lodging.add_argument('--adults', type=int, default=1)
     lodging.add_argument('--rooms', type=int, default=1)
     lodging.add_argument('--providers', nargs='+', choices=list(LODGING_PROVIDERS))
-    lodging.add_argument('--budget', type=int, default=5)
+    lodging.add_argument('--budget', type=int, default=None, help='Default: one HTTP request per selected provider')
     lodging.add_argument('--output', type=Path, default=Path('output'))
     q = sub.add_parser('search')
     q.add_argument('--origin', choices=list(AIRPORTS), default='MAD')
@@ -210,7 +208,9 @@ def main(argv=None):
         if not Path(args.db).exists():
             print('[]')
             return 0
-        print(json.dumps(Store(args.db).history(max(1, min(args.limit, 100))), ensure_ascii=False, indent=2))
+        store = Store(args.db)
+        with closing(store.db):
+            print(json.dumps(store.history(max(1, min(args.limit, 100))), ensure_ascii=False, indent=2))
         return 0
     if args.command == 'compare':
         try:
@@ -228,7 +228,7 @@ def main(argv=None):
             p.error(str(exc))
         args.output.mkdir(parents=True, exist_ok=True)
         path = args.output / ('comparison-' + report['id'] + '.json')
-        path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+        write_json(path, report)
         paired = sum(pair['status'] == 'paired' for pair in report['pairs'])
         changed = sum(c['status'] == 'different_minimum' for pair in report['pairs'] for c in pair['comparisons'])
         print(json.dumps({'report': str(path), 'paired': paired, 'pairs': len(report['pairs']),
@@ -253,24 +253,25 @@ def main(argv=None):
     except (ValueError, OSError) as exc:
         p.error(str(exc))
     Path(args.db).parent.mkdir(parents=True, exist_ok=True)
-    store = Store(args.db)
     selected = args.providers or []
     if {'vueling-web', 'vueling-browser'} <= set(selected):
         p.error('choose one Vueling method per search')
     if FileFeed.name in selected and not args.feed:
         p.error('file-feed requires --feed')
 
-    any_response = False
-    for search in searches:
-        selected = list(args.providers) if args.providers is not None else providers_for(search, args.modes)
-        if args.feed and FileFeed.name not in selected:
-            selected.append(FileFeed.name)
-        run = run_search(search, selected, sellers, args.budget, args.top, args.feed)
-        store.save(run)
-        path = export(run, Path(args.output))
-        any_response |= any(s['status'] in ('complete', 'partial', 'indicative', 'imported') for s in run['sources'])
-        print(json.dumps({'search': run['search'], 'sources': run['sources'],
-            'winner': run['winner'], 'lowest_dated_reference': run['lowest_dated_reference'], 'supplemental_prices': run['supplemental_prices'], 'lowest_observed': run['lowest_observed'], 'pending_offers': len(run['pending']), 'report': str(path)}, ensure_ascii=False))
+    store = Store(args.db)
+    with closing(store.db):
+        any_response = False
+        for search in searches:
+            selected = list(args.providers) if args.providers is not None else providers_for(search, args.modes)
+            if args.feed and FileFeed.name not in selected:
+                selected.append(FileFeed.name)
+            run = run_search(search, selected, sellers, args.budget, args.top, args.feed)
+            store.save(run)
+            path = export(run, Path(args.output))
+            any_response |= any(s['status'] in ('complete', 'partial', 'indicative', 'imported') for s in run['sources'])
+            print(json.dumps({'search': run['search'], 'sources': run['sources'],
+                'winner': run['winner'], 'lowest_dated_reference': run['lowest_dated_reference'], 'supplemental_prices': run['supplemental_prices'], 'lowest_observed': run['lowest_observed'], 'pending_offers': len(run['pending']), 'report': str(path)}, ensure_ascii=False))
     return 0 if any_response else 2
 
 

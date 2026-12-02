@@ -1420,5 +1420,24 @@
       "MTY-BCN": "https://www.brusselsairlines.com/lhg/es/es/o-d/cy-cy/monterrey-barcelona",
       "MTY-MAD": "https://www.brusselsairlines.com/lhg/es/es/o-d/cy-cy/monterrey-madrid"
     }
+  },
+  {
+    "id": "austrian",
+    "name": "Austrian Airlines",
+    "category": "airline",
+    "url": "https://www.austrian.com/",
+    "methods": [
+      "web"
+    ],
+    "priority": 2,
+    "reputation": "not_assessed",
+    "status": "implemented",
+    "implemented_methods": [
+      "web"
+    ],
+    "route_coverage": "Spain-Monterrey public route minima; no dated availability",
+    "access_review": "public_html",
+    "discovery_verified_at": "2026-12-02",
+    "notes": "austrian-web: HTML Product/Offer en EUR; mínimo de ruta no fechado. Puede compartir inventario con Lufthansa, SWISS y Brussels. Barcelona–Monterrey comprobada; resto de rutas no verificado."
   }
 ]

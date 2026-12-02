@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 FIELDS = ('amount', 'observed_at', 'origin', 'destination', 'departure', 'return_date',
           'currency', 'provider', 'seller', 'transport_mode', 'journey_leg', 'scope',
-          'adults', 'cabin_bags', 'checked_bags', 'profile', 'comparison_group')
+          'adults', 'cabin_bags', 'checked_bags', 'profile', 'comparison_group', 'direct')
 REQUIRED = ('amount', 'observed_at', 'origin', 'destination', 'departure', 'currency', 'transport_mode', 'scope')
 
 
@@ -58,6 +58,10 @@ def day(value, epoch=None):
 
 def normalize(rows, mapping=None, defaults=None, source='', epoch=None):
     mapping, defaults = mapping or {}, defaults or {}
+    if not isinstance(mapping,dict) or not isinstance(defaults,dict):
+        raise ValueError('Columnas y valores por defecto deben ser objetos.')
+    if any(not isinstance(value,str) for value in mapping.values()):
+        raise ValueError('Los nombres de columna deben ser texto.')
     accepted, rejected = [], []
     for i, raw in enumerate(rows):
         if not isinstance(raw, dict):
@@ -94,6 +98,11 @@ def normalize(rows, mapping=None, defaults=None, source='', epoch=None):
                        departure=day(values['departure'], epoch), return_date=day(values['return_date'], epoch),
                        origin=origin, destination=destination, currency=currency, scope=scope,
                        journey_leg=leg, transport_mode=mode, source=source)
+            direct = str(values['direct']).strip().lower()
+            if direct in ('true','1','si','sí'): row['direct'] = 'true'
+            elif direct in ('false','0','no'): row['direct'] = 'false'
+            elif values['direct'] in (None,'','unknown'): row['direct'] = 'unknown'
+            else: raise ValueError('Directo debe ser sí, no o desconocido')
             for count in ('adults', 'cabin_bags', 'checked_bags'):
                 value = values[count]
                 if value == 'unknown':
@@ -115,7 +124,7 @@ def normalize(rows, mapping=None, defaults=None, source='', epoch=None):
 
 GROUP_FIELDS = ('origin', 'destination', 'departure', 'return_date', 'currency', 'provider',
                 'seller', 'transport_mode', 'journey_leg', 'scope', 'adults', 'cabin_bags',
-                'checked_bags', 'profile', 'comparison_group')
+                'checked_bags', 'profile', 'comparison_group', 'direct')
 
 
 def percent(new, old):

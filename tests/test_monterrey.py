@@ -25,8 +25,9 @@ class MonterreyTests(TestCase):
 
     def test_cli_reverse_routes(self):
         class FakeStore:
-            def __init__(self, path): pass
+            def __init__(self, path): self.db = self
             def save(self, run): pass
+            def close(self): pass
 
         def fake_search(search, *args):
             return {'search': {'origin': search.origin, 'destination': search.destination},

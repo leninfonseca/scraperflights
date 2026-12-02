@@ -40,9 +40,10 @@ def history(directory, database):
                 raise ValueError('El conjunto supera 20.000 filas. Usa una carpeta con menos informes.')
     accepted, rejected = [], []
     for index, row in enumerate(rows):
-        normalized, invalid = normalize([row], source=row.pop('_source', 'history'))
+        source = row.pop('_source', 'history')
+        normalized, invalid = normalize([row], source=source)
         accepted.extend(normalized)
-        rejected.extend(dict(item, source=row.get('source', 'history'), row=index + 1) for item in invalid)
+        rejected.extend(dict(item, source=source, row=index + 1) for item in invalid)
     return {'records': accepted, 'rejected': rejected, 'issues': issues}
 
 
@@ -71,9 +72,9 @@ def handle(operation, payload, directory, database):
             raise ValueError('El análisis admite hasta 20.000 filas')
         # Validate imported or edited client data again before calculating.
         accepted, rejected = normalize(rows)
-        for clean, original in zip(accepted, rows):
-            clean['source'] = str(original.get('source', 'Importación'))
         if rejected:
             raise ValueError('El conjunto contiene datos sin validar. Vuelve a importar las filas.')
+        for clean, original in zip(accepted, rows):
+            clean['source'] = str(original.get('source', 'Importación'))
         return analyze(accepted)
     raise ValueError('Operación desconocida')

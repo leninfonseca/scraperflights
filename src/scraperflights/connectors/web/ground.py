@@ -4,7 +4,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from ...core import Offer
-from .agency import euros, structured_nodes
+from .html import amount as euros, structured_nodes, object_value, has_type
 from .routes import CITIES, RoutePage
 
 
@@ -29,10 +29,10 @@ class BlaBlaCarWeb(GroundPage):
         for row in structured_nodes(html):
             if row.get('@type') != 'Product':
                 continue
-            name = row.get('name', '').casefold()
+            name = str(row.get('name') or '').casefold()
             if 'coche compartido' not in name or not all(CITIES[c].casefold() in name for c in (search.origin, search.destination)):
                 continue
-            fare = row.get('offers', {})
+            fare = object_value(row.get('offers'))
             if fare.get('@type') == 'AggregateOffer' and fare.get('priceCurrency') == 'EUR':
                 price = euros(fare.get('lowPrice'))
                 return [(price, [], None)] if price is not None else []
@@ -49,10 +49,10 @@ class TrainlineWeb(GroundPage):
         for row in structured_nodes(html):
             if row.get('@type') != 'Product':
                 continue
-            name = row.get('name', '').casefold()
+            name = str(row.get('name') or '').casefold()
             if not all(CITIES[c].casefold() in name for c in (search.origin, search.destination)):
                 continue
-            fare = row.get('offers', {})
+            fare = object_value(row.get('offers'))
             if fare.get('@type') == 'AggregateOffer' and fare.get('priceCurrency') == 'EUR':
                 price = euros(fare.get('lowPrice'))
                 return [(price, [], None)] if price is not None else []
@@ -89,27 +89,27 @@ class OmioGround(GroundPage):
         for row in structured_nodes(html):
             if row.get('@type') != self.schema_type:
                 continue
-            action = row.get('potentialAction', {})
-            route = (action.get('fromLocation', {}).get('name'), action.get('toLocation', {}).get('name'))
+            action = object_value(row.get('potentialAction'))
+            route = (object_value(action.get('fromLocation')).get('name'), object_value(action.get('toLocation')).get('name'))
             if route != (CITIES[search.origin], CITIES[search.destination]):
                 continue
             seen = True
             try:
                 departure = datetime.fromisoformat(row.get('departureTime', ''))
-            except ValueError:
+            except (ValueError,TypeError):
                 continue
             if departure.tzinfo:
                 departure = departure.astimezone(ZoneInfo('Europe/Madrid'))
             if departure.date().isoformat() != search.departure:
                 continue
-            fare = row.get('offers', {})
+            fare = object_value(row.get('offers'))
             if fare.get('priceCurrency') != 'EUR':
                 continue
             price = euros(fare.get('price'))
             if price is None:
                 continue
-            operator = row.get('provider', {}).get('name')
-            stops = [row.get(k, {}).get('name') for k in self.station_keys]
+            operator = object_value(row.get('provider')).get('name')
+            stops = [object_value(row.get(k)).get('name') for k in self.station_keys]
             segment = {'leg': 0, 'origin': search.origin, 'destination': search.destination,
                        'departure': departure.isoformat(), 'arrival': row.get('arrivalTime'),
                        'operator': operator, 'departure_station': stops[0], 'arrival_station': stops[1]}

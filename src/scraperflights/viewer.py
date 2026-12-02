@@ -18,6 +18,7 @@ from .cli import MODES, WEB_CONNECTORS, providers_for, export, run_search
 from .core import Search, Store
 from .profiles import DEVICES
 from .experiment import compare_devices
+from .reports import write_json
 from .lodging.catalog import catalog as lodging_catalog
 from .lodging.service import run_lodging, export_lodging, search_from_payload
 
@@ -240,7 +241,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             report = compare_devices(search, providers, devices, rounds, run_search, baseline)
             self.directory.mkdir(parents=True, exist_ok=True)
             name = 'comparison-' + report['id'] + '.json'
-            (self.directory / name).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+            write_json(self.directory / name, report)
         except OSError:
             self.send_json({'error': 'No se pudo guardar la comparación.'}, 500)
             return

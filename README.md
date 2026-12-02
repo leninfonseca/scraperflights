@@ -26,7 +26,7 @@ Las rutas con Monterrey admiten escalas por defecto. `--direct-only` limita a di
 
 ## Qué datos obtienes
 
-La búsqueda utiliza 15 conectores HTML de vuelos y añade 4 terrestres para BCN↔MAD. El catálogo tiene 69 fuentes, con cobertura y estado de integración. Los resultados dependen de las páginas públicas y pueden tener mínimos orientativos, referencias fechadas, datos históricos o errores de acceso.
+La búsqueda utiliza 16 conectores HTML de vuelos y añade 4 terrestres para BCN↔MAD. El catálogo tiene 70 fuentes, con cobertura y estado de integración. Los resultados dependen de las páginas públicas y pueden tener mínimos orientativos, referencias fechadas, datos históricos o errores de acceso.
 
 El visor separa medios y tramos, muestra el estado de cada fuente y conserva los datos originales. `lowest_dated_reference` es la menor referencia publicada de vuelo para las fechas solicitadas. `winner` requiere disponibilidad y costes finales verificados. Los mínimos de ruta, históricos y mensuales quedan en sus categorías. Las conexiones de billetes separados requieren planificar traslado y margen de embarque.
 
@@ -42,7 +42,7 @@ Abre **Laboratorio de dispositivos y marcas** en el mismo visor. Elige ruta y fe
 
 ## Buscar alojamiento con las fechas de los vuelos
 
-En el mismo visor abre **Alojamiento para las fechas de tus vuelos**. Copia destino, ida y regreso; puedes corregir la entrada por la llegada real del vuelo. Para solo ida, completa una salida del alojamiento. Admite adultos, habitaciones, cinco lectores HTML y un directorio manual de otras 32 webs/cadenas. Guarda JSON y CSV sin mezclar los precios con los de vuelos. [Cobertura y límites](docs/lodging.md).
+En el mismo visor abre **Alojamiento para las fechas de tus vuelos**. Copia destino, ida y regreso; puedes corregir la entrada por la llegada real del vuelo. Para solo ida, completa una salida del alojamiento. Admite adultos, habitaciones, siete lectores HTML y un directorio manual de otras 31 webs/cadenas. Guarda JSON y CSV sin mezclar los precios con los de vuelos. [Cobertura y límites](docs/lodging.md).
 
 ```cmd
 py -m scraperflights.cli lodging --destination MTY --date 2027-01-15 --return-date 2027-01-20

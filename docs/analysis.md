@@ -43,3 +43,8 @@ Archivos de hasta 8 MB y 20.000 filas por conjunto. XLSX descomprimido de hasta 
 Las importaciones se procesan en el servidor local. El análisis conserva los datos en la sesión del navegador y ofrece exportar el resumen porcentual como CSV. Los archivos originales y el histórico se mantienen intactos. Si cierras o recargas la página, vuelve a cargar el histórico o los archivos.
 
 Los duplicados con la misma serie, hora e importe se cuentan una sola vez y conservan su procedencia. El histórico combina SQLite y los JSON con ese criterio. Los CSV originales del scraper anteriores a esta ampliación carecen de algunos campos. Para ellos, completa las condiciones o carga el JSON del mismo nombre.
+
+
+El requisito de vuelo directo (`direct`) forma parte de la agrupación: sí, no y desconocido se mantienen separados. Los JSON históricos conservan este dato y los CSV nuevos también lo exportan. Los CSV antiguos sin columna `direct` se agrupan como desconocidos; pueden asignarse columnas o valores por defecto desde el visor. No se deduce «sin escalas» de una ausencia de datos.
+
+El resumen CSV conserva ahora todos los campos de agrupación (incluidos perfil, viajeros, equipaje y requisito de directo), para que dos series distintas no se vuelvan indistinguibles al exportarlas.

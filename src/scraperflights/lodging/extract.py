@@ -1,5 +1,6 @@
 """Property-level HTML extraction. Request parameters never prove price dates."""
 from html.parser import HTMLParser
+from datetime import date, datetime, timezone
 from urllib.parse import urljoin, urlsplit
 import re
 from ..connectors.web.html import structured_nodes, has_type, object_value, amount
@@ -50,6 +51,13 @@ def property_row(row, provider, search, base, offer=None):
     offer = object_value(offer)
     if str(offer.get('availability','')).rsplit('/',1)[-1] in ('OutOfStock','SoldOut','Discontinued'):
         return None
+    valid_until = offer.get('priceValidUntil')
+    if valid_until is not None:
+        try:
+            if not isinstance(valid_until,str) or date.fromisoformat(valid_until) < datetime.now(timezone.utc).date():
+                return None
+        except ValueError:
+            return None
     currency = offer.get('priceCurrency')
     price = amount(offer.get('price')) if isinstance(currency,str) and re.fullmatch('[A-Z]{3}',currency) else None
     basis = 'unknown'
@@ -81,6 +89,8 @@ def property_row(row, provider, search, base, offer=None):
             'checkin':checkin if isinstance(checkin,str) else None,'checkout':checkout if isinstance(checkout,str) else None,
             'adults':offer.get('adults') if occupancy_match else None,'rooms':offer.get('rooms') if occupancy_match else None,
             'rating_10':score,'review_count':count,'price_text':str(offer.get('price',row.get('priceRange','')))[:300],
+            'rate_id':str(offer.get('@id') or offer.get('identifier') or '')[:500],
+            'rate_name':str(offer.get('name') or '')[:500],
             'extraction_method':'structured_data','warnings':warnings}
 
 
@@ -89,7 +99,7 @@ class Node:
         self.tag,self.attrs,self.parent=tag,dict(attrs or []),parent
         self.children=[]
     def text(self):
-        if self.attrs.get('aria-hidden') == 'true' or 'hidden' in self.attrs or self.tag in ('script','style','template','noscript'):
+        if (self.attrs.get('aria-hidden') or '').lower() == 'true' or 'hidden' in self.attrs or self.tag in ('script','style','template','noscript','del','s') or re.search(r'display\s*:\s*none|visibility\s*:\s*hidden', self.attrs.get('style') or '', re.I):
             return ''
         return ' '.join(child.text() if isinstance(child,Node) else child for child in self.children).strip()
     def descendants(self):
@@ -141,23 +151,28 @@ def html_properties(html, provider, search, base):
         trip_card='Template-Grid-Hotel-Cards-hotel-card' in classes
         booking_card=node.attrs.get('data-testid')=='property-card'
         expedia_card=node.attrs.get('data-stid')=='property-listing'
-        if not (trip_card or booking_card or expedia_card):continue
+        trabber_card = provider=='trabber' and 'type-hotel' in classes and 'result-item' in classes
+        if not (trip_card or booking_card or expedia_card or trabber_card):continue
         heading=node.first(lambda n:n.tag in ('h2','h3'))
         title=node.first(lambda n:n.attrs.get('data-testid')=='title') or heading
         if not title:continue
         anchor=node if node.tag=='a' else node.first(lambda n:n.tag=='a' and n.attrs.get('href'))
         data={'name':title.text().strip(' ★'),'url':anchor.attrs.get('href') if anchor else None}
         score_node=node.first(lambda n:'Template-Grid-Hotel-Cards-rating-score' in (n.attrs.get('class') or '').split())
+        if trabber_card:
+            score_node=node.first(lambda n:bool(re.search(r'Valoración:\s*[\d.]+\s*/\s*10',n.attrs.get('title') or '')))
         if score_node:data['aggregateRating']={'ratingValue':score_node.text(),'bestRating':10}
         price_node=node.first(lambda n:n.attrs.get('data-testid')=='price-and-discounted-price' or 'Template-Grid-Hotel-Cards-hotel-price' in (n.attrs.get('class') or '').split())
+        if trabber_card:
+            price_node=node.first(lambda n:'price' in (n.attrs.get('class') or '').split())
         price=euro(price_node.text()) if price_node else None
         record=property_row(data,provider,search,base)
         if not record:continue
         record['extraction_method']='html_property_card'
         if price is not None:
             record['price_text']=price_node.text()[:300]
-            record.update(amount=str(price),currency='EUR',price_basis='night' if trip_card else 'unknown')
-            if not trip_card:record['warnings'].append('price_basis_unknown')
+            record.update(amount=str(price),currency='EUR',price_basis='night' if trip_card and re.search(r'\b1\s+noche\b',price_node.text(),re.I) else 'unknown')
+            if record['price_basis']=='unknown':record['warnings'].append('price_basis_unknown')
         result.append(record)
     # Booking city pages use titleLink even when no priced search cards are returned.
     if provider=='booking':
@@ -178,7 +193,8 @@ def html_properties(html, provider, search, base):
     unique={}
     for row in result:
         if not row['link']:continue
-        key=(urlsplit(row['link']).path.rstrip('/'),row['checkin'],row['checkout'],row['price_basis'])
+        key=(urlsplit(row['link']).path.rstrip('/'), row['checkin'], row['checkout'],
+             row['adults'], row['rooms'], row['scope'], row['price_basis'], row['currency'], row['amount'], row['rate_id'], row['rate_name'])
         previous=unique.get(key)
         if previous is None or row['amount'] is not None and previous['amount'] is None:
             unique[key]=row

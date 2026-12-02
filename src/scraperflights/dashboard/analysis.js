@@ -12,12 +12,12 @@
   let revision = 0;
   const fields = ['amount', 'observed_at', 'origin', 'destination', 'departure', 'return_date', 'currency',
     'provider', 'seller', 'transport_mode', 'journey_leg', 'scope', 'adults', 'cabin_bags', 'checked_bags',
-    'profile', 'comparison_group'];
+    'profile', 'comparison_group', 'direct'];
   const names = {amount:'Precio', observed_at:'Fecha de observación', origin:'Origen IATA', destination:'Destino IATA',
     departure:'Fecha de salida', return_date:'Fecha de regreso', currency:'Moneda ISO', provider:'Fuente',
     seller:'Vendedor', transport_mode:'Transporte', journey_leg:'Tramo', scope:'Tipo de referencia',
     adults:'Viajeros', cabin_bags:'Maletas de cabina', checked_bags:'Maletas facturadas', profile:'Perfil',
-    comparison_group:'Tarifa o grupo propio'};
+    direct:'Requiere vuelo directo (sí/no)', comparison_group:'Tarifa o grupo propio'};
   const aliases = {amount:['precio','importe','price'], observed_at:['fecha_observacion','fecha_consulta','timestamp'],
     origin:['origen'],destination:['destino'],departure:['salida','fecha_salida'],return_date:['regreso','fecha_regreso'],
     currency:['moneda'],provider:['fuente'],seller:['vendedor'],transport_mode:['transporte','medio'],scope:['tipo_referencia']};
@@ -180,8 +180,8 @@
     const download = el('button', 'Exportar resumen porcentual CSV');
     download.type = 'button';
     download.addEventListener('click', () => {
-      const columns = ['origin','destination','departure','return_date','currency','provider','seller',
-        'transport_mode','journey_leg','scope','count','first','latest','minimum','maximum','mean','median',
+      const columns = [...fields.filter(field => !['amount','observed_at'].includes(field)),
+        'count','first','latest','minimum','maximum','mean','median',
         'change_pct','previous_change_pct','range_pct','vs_median_pct','ambiguous_timestamps'];
       const cell = value => {
         const text = value == null ? '' : String(value);
@@ -222,7 +222,7 @@
       const query=filter.value.toLowerCase();
       result.groups.forEach((group,index)=>{
         const text=[group.origin+' → '+group.destination, group.departure,group.return_date,
-          label(group.transport_mode),group.seller,label(group.scope),label(group.journey_leg),profileName(group.profile),group.count+' observaciones'].filter(Boolean).join(' · ');
+          label(group.transport_mode),group.seller,label(group.scope),label(group.journey_leg),profileName(group.profile), group.direct === 'true' ? 'Solo directos' : group.direct === 'false' ? 'Escalas permitidas' : 'Directos sin especificar',group.count+' observaciones'].filter(Boolean).join(' · ');
         if(text.toLowerCase().includes(query))select.append(new Option(text,index));
       });
       show();

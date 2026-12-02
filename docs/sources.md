@@ -5,11 +5,11 @@ La búsqueda combina páginas públicas y archivos importados.
 | Sección | Ubicación | Estado |
 |---|---|---|
 | API | `src/scraperflights/connectors/api/` | Adaptadores históricos conservados fuera del comando de búsqueda |
-| Web HTTP | `src/scraperflights/connectors/web/` | Vueling, Iberia, Air Europa, Kiwi.com, Trabber, Trip.com, Rumbo, Liligo, KAYAK, momondo, Wego, Aeroméxico, Lufthansa, SWISS y Brussels Airlines por HTTP |
+| Web HTTP | `src/scraperflights/connectors/web/` | Vueling, Iberia, Air Europa, Kiwi.com, Trabber, Trip.com, Rumbo, Liligo, KAYAK, momondo, Wego, Aeroméxico, Lufthansa, SWISS, Brussels Airlines y Austrian por HTTP |
 | Navegador | `src/scraperflights/connectors/browser/` | Calendario público de Vueling renderizado con Chromium |
 | Feeds/archivos | `src/scraperflights/connectors/feeds/` | Importador local JSON y CSV. Se aporta el archivo del proveedor |
 
-El catálogo distribuido contiene 69 fuentes. Consulta las categorías y el estado con `scraperflights sources`. Las marcas candidatas pueden compartir inventario o grupo y requieren comprobar cobertura de la ruta, condiciones de acceso y reputación.
+El catálogo distribuido contiene 70 fuentes. Consulta las categorías y el estado con `scraperflights sources`. Las marcas candidatas pueden compartir inventario o grupo y requieren comprobar cobertura de la ruta, condiciones de acceso y reputación.
 
 Iberia, Air Europa, Kiwi.com y Trabber se leen desde sus páginas públicas. Iberia y Air Europa se probaron con referencias fechadas de ida y vuelta. Kiwi.com publica una selección dinámica de fechas. Trip.com empareja las dos piernas usando el mismo enlace y toma el precio del paquete una sola vez. Rumbo lee fechas y escalas de las tarjetas públicas. Wego aporta referencias históricas fechadas en EUR. Los mínimos de Trabber, KAYAK, momondo y Liligo se mantienen fuera del mínimo fechado. KAYAK y momondo pueden compartir datos. eDreams y Opodo devolvieron HTTP 403 en la comprobación de acceso y conservan enlaces manuales.
 
@@ -23,7 +23,7 @@ scraperflights search --date 2026-12-10 --providers vueling-browser
 scraperflights search --date 2026-12-10 --providers vueling-web --feed data/provider.json
 ```
 
-Sustituye la fecha por una futura. La búsqueda predeterminada usa las quince fuentes HTTP. Selecciona un solo método de Vueling por búsqueda. Chromium cuenta como una navegación para el presupuesto y puede cargar recursos secundarios. Si la página bloquea el acceso o cambia su estructura, el informe registra el error. Cada modo lee el calendario público. La automatización de formularios de reserva queda pendiente.
+Sustituye la fecha por una futura. La búsqueda predeterminada usa las dieciséis fuentes HTTP. Selecciona un solo método de Vueling por búsqueda. Chromium cuenta como una navegación para el presupuesto y puede cargar recursos secundarios. Si la página bloquea el acceso o cambia su estructura, el informe registra el error. Cada modo lee el calendario público. La automatización de formularios de reserva queda pendiente.
 
 `supplemental_prices` recoge referencias del mes (`indicative`) y capturas importadas (`imported`). Estas observaciones se guardan también en el histórico. Para ver la referencia publicada más barata con fechas coincidentes se usa `lowest_dated_reference`. El calendario Vueling solo admite ida, un adulto y sin maletas requeridas. Una búsqueda con otras condiciones registra `unsupported_profile`.
 
@@ -103,3 +103,10 @@ Comprobación del 21 de noviembre de 2026: HTTP 200 y extracción de una referen
 ```cmd
 py -m scraperflights.cli search --origin BCN --destination MTY --date 2027-01-15 --providers swiss-web brussels-web
 ```
+
+
+## Ampliación del 2 de diciembre de 2026
+
+`austrian-web` lee el JSON-LD público de Austrian Airlines en la misma familia de páginas que Lufthansa. Se comprobó Barcelona–Monterrey por HTTP 200 y se extrajo una referencia de ruta en EUR. No es una tarifa para fechas concretas; se conserva como `indicative_route_minimum`, fuera del mínimo fechado. Puede compartir inventario con otras aerolíneas del grupo. Air France devolvió HTTP 403 en esta revisión: no se añadió como conector operativo.
+
+Los informes JSON y CSV se escriben en archivos temporales y se publican mediante reemplazo atómico. El visor no ve archivos parciales. La política de escape de fórmulas CSV se comparte entre vuelos y alojamiento. La conexión SQLite de consola se cierra al terminar o si ocurre un error.
