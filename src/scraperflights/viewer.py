@@ -31,7 +31,44 @@ ASSETS = {'/': ('index.html', 'text/html'), '/app.js': ('app.js', 'text/javascri
           '/lodging.js': ('lodging.js', 'text/javascript')}
 
 
+class RequestError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
 class DashboardHandler(BaseHTTPRequestHandler):
+    request_timeout = 15
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(self.request_timeout)
+
+    def read_json(self, limit):
+        if self.headers.get_content_type() != 'application/json':
+            raise RequestError('Formato JSON requerido.', 415)
+        if self.headers.get('Transfer-Encoding'):
+            raise RequestError('Transferencia no admitida.')
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+        except ValueError as exc:
+            raise RequestError('Longitud de petición inválida.') from exc
+        if not 0 < length <= limit:
+            raise RequestError('La petición supera el límite o está vacía.', 413)
+        try:
+            body = self.rfile.read(length)
+        except TimeoutError as exc:
+            raise RequestError('Tiempo de lectura de la petición agotado.', 408) from exc
+        if len(body) != length:
+            raise RequestError('La petición llegó incompleta.')
+        try:
+            data = json.loads(body)
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            raise RequestError('JSON inválido o demasiado anidado.') from exc
+        if not isinstance(data, dict):
+            raise RequestError('La petición debe ser un objeto JSON.')
+        return data
+
     def __init__(self, *args, directory, database=None, search_lock=None, **kwargs):
         self.directory = directory
         self.database = database
@@ -120,13 +157,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_json({'error': 'Formato JSON requerido.'}, 415)
                 return
             try:
-                length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 32 * 1024 * 1024:
-                    raise ValueError('La petición supera el límite de 32 MB.')
-                data = json.loads(self.rfile.read(length))
-                if not isinstance(data, dict):
-                    raise ValueError('Petición inválida.')
+                data = self.read_json(32 * 1024 * 1024)
                 self.send_json(handle_analysis(self.path, data, self.directory, self.database))
+            except RequestError as exc:
+                self.send_json({'error':str(exc)}, exc.status)
             except (ValueError, TypeError, KeyError, OSError, OverflowError) as exc:
                 self.send_json({'error': str(exc)}, 400)
             return
@@ -137,16 +171,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_json({'error': 'Formato de búsqueda inválido.'}, 415)
             return
         try:
-            length = int(self.headers.get('Content-Length', '0'))
-            if not 0 < length <= 2048:
-                raise ValueError
-            profile = json.loads(self.rfile.read(length))
-            if not isinstance(profile, dict):
-                raise ValueError
+            profile = self.read_json(2048)
             origin = profile.get('origin')
             departure = profile.get('departure')
             return_date = profile.get('return_date')
-            if origin not in AIRPORTS or not isinstance(departure, str):
+            if not isinstance(origin, str) or origin not in AIRPORTS or not isinstance(departure, str):
                 raise ValueError
             if return_date is not None and not isinstance(return_date, str):
                 raise ValueError
@@ -154,7 +183,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if any(date.fromisoformat(value).isoformat() != value for value in dates):
                 raise ValueError
             destination = destination_for(origin, profile.get('destination'))
-            if destination not in AIRPORTS:
+            if not isinstance(destination, str) or destination not in AIRPORTS:
                 raise ValueError
             direct_only = profile.get('direct_only', False)
             if not isinstance(direct_only, bool):
@@ -164,12 +193,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 raise ValueError
             search = Search(origin, destination, departure, return_date or None,
                             direct=direct_for(origin, destination, direct_only=direct_only))
-        except (ValueError, UnicodeError):
+        except RequestError as exc:
+            self.send_json({'error':str(exc)}, exc.status)
+            return
+        except (ValueError, TypeError, UnicodeError):
             self.send_json({'error': 'Indica una salida válida y, si hay regreso, una fecha igual o posterior.'}, 400)
             return
         if not self.search_lock.acquire(blocking=False):
             self.send_json({'error': 'Ya hay una búsqueda en curso. Espera a que termine.'}, 409)
             return
+        storage_error = False
         try:
             run = run_search(search, providers_for(search, modes), {})
             name = export(run, self.directory).name
@@ -178,42 +211,42 @@ class DashboardHandler(BaseHTTPRequestHandler):
             with closing(store.db):
                 store.save(run)
         except (OSError, DatabaseError):
-            self.send_json({'error': 'No se pudo guardar la búsqueda. Revisa la carpeta de salida y el histórico.'}, 500)
-            return
+            storage_error = True
         finally:
             self.search_lock.release()
+        if storage_error:
+            self.send_json({'error': 'No se pudo guardar la búsqueda. Revisa la carpeta de salida y el histórico.'}, 500)
+            return
         self.send_json({'name': name})
 
     def lodging_request(self):
         try:
-            length=int(self.headers.get('Content-Length','0'))
-            if self.headers.get_content_type() != 'application/json' or not 0 < length <= 8192:
-                raise ValueError('Petición JSON inválida.')
-            search,providers=search_from_payload(json.loads(self.rfile.read(length)))
+            search,providers=search_from_payload(self.read_json(8192))
+        except RequestError as exc:
+            self.send_json({'error':str(exc)}, exc.status)
+            return
         except (ValueError,TypeError,UnicodeError) as exc:
             self.send_json({'error':str(exc)},400)
             return
         if self.search_lock is None or not self.search_lock.acquire(blocking=False):
             self.send_json({'error':'Ya hay una búsqueda en curso.'},409)
             return
+        storage_error = False
         try:
             report=run_lodging(search,providers)
             path=export_lodging(report,self.directory)
         except OSError:
-            self.send_json({'error':'No se pudo guardar el informe de alojamiento.'},500)
-            return
+            storage_error = True
         finally:
             self.search_lock.release()
+        if storage_error:
+            self.send_json({'error':'No se pudo guardar el informe de alojamiento.'},500)
+            return
         self.send_json({'name':path.name,'report':report})
 
     def compare_devices_request(self):
         try:
-            length = int(self.headers.get('Content-Length', '0'))
-            if self.headers.get_content_type() != 'application/json' or not 0 < length <= 8192:
-                raise ValueError('Petición JSON inválida.')
-            data = json.loads(self.rfile.read(length))
-            if not isinstance(data, dict):
-                raise ValueError('Petición inválida.')
+            data = self.read_json(8192)
             devices, providers = data.get('devices'), data.get('providers')
             if not isinstance(devices, list) or not all(isinstance(v, str) and v in DEVICES for v in devices):
                 raise ValueError('Dispositivos inválidos.')
@@ -231,22 +264,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
             search = Search(data.get('origin'), data.get('destination'), data['departure'],
                             data.get('return_date') or None,
                             direct=direct_for(data.get('origin'), data.get('destination'), direct_only=direct))
+        except RequestError as exc:
+            self.send_json({'error':str(exc)}, exc.status)
+            return
         except (ValueError, TypeError, UnicodeError) as exc:
             self.send_json({'error': str(exc)}, 400)
             return
         if self.search_lock is None or not self.search_lock.acquire(blocking=False):
             self.send_json({'error': 'Ya hay una búsqueda o comparación en curso.'}, 409)
             return
+        storage_error = False
         try:
             report = compare_devices(search, providers, devices, rounds, run_search, baseline)
             self.directory.mkdir(parents=True, exist_ok=True)
             name = 'comparison-' + report['id'] + '.json'
             write_json(self.directory / name, report)
         except OSError:
-            self.send_json({'error': 'No se pudo guardar la comparación.'}, 500)
-            return
+            storage_error = True
         finally:
             self.search_lock.release()
+        if storage_error:
+            self.send_json({'error': 'No se pudo guardar la comparación.'}, 500)
+            return
         self.send_json({'name': name, 'report': report})
 
 

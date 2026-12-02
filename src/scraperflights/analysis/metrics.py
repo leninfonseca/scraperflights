@@ -20,14 +20,16 @@ def number(value):
             text = text.replace('.', '').replace(',', '.') if text.rfind(',') > text.rfind('.') else text.replace(',', '')
         else:
             text = text.replace(',', '.')
+    if len(text) > 128:
+        raise ValueError('Precio demasiado largo')
     result = Decimal(text)
-    if not result.is_finite() or result < 0:
+    if not result.is_finite() or result < 0 or result > Decimal('1e12'):
         raise ValueError('Precio inválido')
     return result
 
 
 def timestamp(value, epoch=None):
-    text = str(value or '').strip()
+    text = str('' if value is None else value).strip()
     if epoch:
         try:
             return datetime.fromisoformat(epoch) + timedelta(days=float(text))
@@ -48,7 +50,7 @@ def timestamp(value, epoch=None):
 
 
 def day(value, epoch=None):
-    if not value:
+    if value in (None, ''):
         return ''
     parsed = timestamp(value, epoch)
     if isinstance(parsed, str):

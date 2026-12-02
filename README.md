@@ -57,6 +57,10 @@ py -m scraperflights.cli lodging --destination MTY --date 2027-01-15 --return-da
 
 El visor admite `--output`, `--db` y `--port` para elegir carpetas y puerto. El navegador opcional se instala con `py -m pip install -e ".[browser]"` y `py -m playwright install chromium`.
 
+## Diagnóstico
+
+[Diagnóstico de fiabilidad del 2 de diciembre de 2026](docs/diagnostic-2026-12-02.md): 13 grupos de fallos corregidos, 88 pruebas y 500 mutaciones de entradas. Incluye contratos nuevos y límites de lo verificado.
+
 ## Validación
 
 ```cmd

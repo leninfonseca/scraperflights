@@ -103,7 +103,7 @@ def run_search(search, provider_names, sellers, budget=40, top=5, feed=None, pro
     dated = [o for o in supplemental if 'indicative_dated_reference' in o.warnings and o.transport_mode == 'flight']
     return {'id': str(uuid4()), 'started_at': started, 'finished_at': now(), 'search': asdict(search),
         'sources': sources, 'http_requests': client.calls, 'request_budget': budget,
-        'coverage_complete': all(s['status'] == 'complete' for s in sources),
+        'coverage_complete': bool(sources) and all(s['status'] == 'complete' for s in sources),
         'winner': accepted[0] if accepted else None, 'ranked': accepted, 'pending': pending,
         'lowest_observed': min((o.public() for o in offers if not o.sandbox and o.provider in ('amadeus', 'skyscanner')), key=lambda o: money(o['amount']), default=None),
         'supplemental_prices': [o.public() for o in supplemental],

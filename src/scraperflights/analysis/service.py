@@ -12,29 +12,36 @@ def history(directory, database):
     rows, issues = [], []
     # SQLite and JSON exports may contain the same observations. Metrics deduplicate them.
     if database and database.is_file():
-        connection = sqlite3.connect(f'{database.as_uri()}?mode=ro', uri=True)
+        connection = None
         try:
+            connection = sqlite3.connect(f'{database.resolve().as_uri()}?mode=ro', uri=True)
             for index, (payload,) in enumerate(connection.execute('SELECT payload FROM runs ORDER BY rowid DESC')):
                 if index >= 1000:
                     issues.append('Se cargaron los últimos 1.000 informes del histórico.')
                     break
-                rows.extend(dict(row, _source='SQLite') for row in report_rows(json.loads(payload)))
+                try:
+                    records = report_rows(json.loads(payload))
+                except (ValueError,TypeError,KeyError,RecursionError):
+                    issues.append('SQLite: informe inválido en posición ' + str(index + 1))
+                    continue
+                rows.extend(dict(row, _source='SQLite') for row in records)
                 if len(rows) > MAX_ROWS:
                     raise ValueError('El histórico supera 20.000 filas. Importa archivos de un período más corto.')
         except (sqlite3.Error, ValueError) as exc:
             issues.append('Histórico SQLite: ' + str(exc))
         finally:
-            connection.close()
+            if connection is not None:
+                connection.close()
     if directory.is_dir():
         for path in sorted(directory.glob('*.json')):
             if path.is_symlink():
                 continue
-            if path.stat().st_size > 8 * 1024 * 1024:
-                issues.append(path.name + ': supera 8 MB')
-                continue
             try:
+                if path.stat().st_size > 8 * 1024 * 1024:
+                    issues.append(path.name + ': supera 8 MB')
+                    continue
                 rows.extend(dict(row, _source=path.name) for row in report_rows(json.loads(path.read_text(encoding='utf-8-sig'))))
-            except (ValueError, OSError, TypeError, KeyError) as exc:
+            except (ValueError, OSError, TypeError, KeyError, RecursionError) as exc:
                 issues.append(path.name + ': ' + str(exc))
             if len(rows) > MAX_ROWS:
                 raise ValueError('El conjunto supera 20.000 filas. Usa una carpeta con menos informes.')

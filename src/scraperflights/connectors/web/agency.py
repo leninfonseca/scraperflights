@@ -26,6 +26,7 @@ class TripComWeb(RoutePage):
 
     def extract(self, html, search):
         groups = {}
+        ambiguous = set()
         seen = False
         for flight in structured_nodes(html):
             if not has_type(flight, 'Flight'):
@@ -77,10 +78,14 @@ class TripComWeb(RoutePage):
                        'departure': departure.isoformat(), 'arrival': flight.get('arrivalTime'),
                        'flight': flight['flightNumber'], 'operator': object_value(flight.get('provider')).get('name'),
                        'nonstop': flight.get('isNonstop')}
-            groups.setdefault(url, {})[leg] = (euros(offer.get('price')), segment)
+            value = (euros(offer.get('price')), segment)
+            legs = groups.setdefault(url, {})
+            if leg in legs and legs[leg] != value:
+                ambiguous.add(url)
+            legs[leg] = value
         result = []
         for url, legs in groups.items():
-            if set(legs) != ({0, 1} if search.return_date else {0}):
+            if url in ambiguous or set(legs) != ({0, 1} if search.return_date else {0}):
                 continue
             price = legs[0][0]
             if price is not None and (1 not in legs or legs[1][0] in (None, price)):
@@ -197,7 +202,7 @@ class WegoWeb(RoutePage):
                 chunk, _ = DECODER.raw_decode(html, marker.end())
             except ValueError:
                 continue
-            if len(chunk) > 1 and chunk[0] == 1 and isinstance(chunk[1], str):
+            if isinstance(chunk, list) and len(chunk) > 1 and chunk[0] == 1 and isinstance(chunk[1], str):
                 chunks.append(chunk[1])
         data = ''.join(chunks)
         if set(re.findall(r'"currentCurrencyCode"\s*:\s*"([A-Z]{3})"', data)) != {'EUR'}:

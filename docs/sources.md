@@ -110,3 +110,5 @@ py -m scraperflights.cli search --origin BCN --destination MTY --date 2027-01-15
 `austrian-web` lee el JSON-LD público de Austrian Airlines en la misma familia de páginas que Lufthansa. Se comprobó Barcelona–Monterrey por HTTP 200 y se extrajo una referencia de ruta en EUR. No es una tarifa para fechas concretas; se conserva como `indicative_route_minimum`, fuera del mínimo fechado. Puede compartir inventario con otras aerolíneas del grupo. Air France devolvió HTTP 403 en esta revisión: no se añadió como conector operativo.
 
 Los informes JSON y CSV se escriben en archivos temporales y se publican mediante reemplazo atómico. El visor no ve archivos parciales. La política de escape de fórmulas CSV se comparte entre vuelos y alojamiento. La conexión SQLite de consola se cierra al terminar o si ocurre un error.
+
+La importación de feeds ahora comprueba continuidad de aeropuertos y horas de conexión; requiere horas con zona horaria y limita a 8 MB, 20.000 filas y 64 segmentos por oferta. Las restricciones y pruebas están en el [diagnóstico de robustez](diagnostic-2026-12-02.md).

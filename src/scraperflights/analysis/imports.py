@@ -23,7 +23,7 @@ def table_rows(rows):
         if len(result) >= MAX_ROWS:
             raise ValueError('El límite por tabla es de 20.000 filas.')
         if any(value not in (None, '') for value in row):
-            if len(row) > len(names) and any(row[len(names):]):
+            if len(row) > len(names) and any(value not in (None, '') for value in row[len(names):]):
                 raise ValueError('Una fila tiene más columnas que la cabecera.')
             result.append(dict(zip(names, list(row) + [None] * max(0, len(names) - len(row)))))
     return result
@@ -66,14 +66,23 @@ def xlsx_tables(data):
                         kind = cell.get('t')
                         text = cell.findtext('s:v', default='', namespaces=NS)
                         if kind == 's':
-                            value = shared[int(text)]
+                            index = int(text)
+                            if not 0 <= index < len(shared):
+                                raise ValueError('Índice de texto XLSX inválido.')
+                            value = shared[index]
                         elif kind == 'inlineStr':
                             inline = cell.find('s:is', NS)
                             value = ''.join(inline.itertext()) if inline is not None else ''
-                        elif kind in ('e', 'b'):
+                        elif kind == 'b':
+                            if text not in ('0','1'):
+                                raise ValueError('Booleano XLSX inválido.')
+                            value = text == '1'
+                        elif kind == 'e':
                             value = None
                         else:
                             value = text
+                        if column - 1 in cells:
+                            raise ValueError('Celda XLSX repetida en la misma fila.')
                         cells[column - 1] = value
                     values.append([cells.get(i) for i in range(max(cells, default=-1) + 1)])
                     if len(values) > MAX_ROWS + 1:
@@ -86,30 +95,52 @@ def xlsx_tables(data):
         raise ValueError('No se pudo leer este XLSX. Revisa su formato.') from exc
 
 
-def report_rows(report):
+def report_rows(report, depth=0):
+    if depth > 8:
+        raise ValueError('El informe tiene demasiados niveles de comparaciones.')
     if isinstance(report, dict) and report.get('kind') == 'lodging':
-        return []  # Accommodation has its own price basis and occupancy, never flight series.
+        return []
+    def rows(value, label):
+        if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+            raise ValueError(label + ': se esperaba una lista de objetos.')
+        if len(value) > MAX_ROWS:
+            raise ValueError('El archivo supera 20.000 observaciones.')
+        return value
     if isinstance(report, list):
-        return report
+        return rows(report, 'Filas')
     if not isinstance(report, dict):
         raise ValueError('El JSON debe contener un informe o una lista de filas.')
     if 'pairs' in report:
         result = []
-        for pair in report['pairs']:
-            for name, run in pair.get('runs', {}).items():
-                for row in report_rows(run):
-                    result.append(row | {'profile': json.dumps(report.get('profiles', {}).get(name, {}), sort_keys=True)})
+        profiles = report.get('profiles', {})
+        if not isinstance(profiles, dict):
+            raise ValueError('Perfiles de comparación inválidos.')
+        for pair in rows(report['pairs'], 'Comparaciones'):
+            runs = pair.get('runs', {})
+            if not isinstance(runs, dict):
+                raise ValueError('Consultas de comparación inválidas.')
+            for name, run in runs.items():
+                for row in report_rows(run, depth + 1):
+                    result.append(row | {'profile': json.dumps(profiles.get(name, {}), sort_keys=True)})
+                    if len(result) > MAX_ROWS:
+                        raise ValueError('El archivo supera 20.000 observaciones.')
         return result
     if 'search' in report and 'sources' in report:
         profile = report['search']
+        if not isinstance(profile, dict) or not isinstance(report['sources'], list):
+            raise ValueError('Parámetros o fuentes del informe inválidos.')
         observations = report.get('observations')
         if not observations:
-            observations = report.get('ranked', []) + report.get('pending', [])
-        return [profile | row | {'scope': next((w for w in row.get('warnings', []) if w.startswith('indicative_')), 'unclassified'),
-                                 'profile': row.get('profile', ''),
-                                 'transport_mode': row.get('transport_mode', 'flight'),
-                                 'sandbox': row.get('sandbox', False)}
-                for row in observations]
+            observations = rows(report.get('ranked') or [], 'Ofertas') + rows(report.get('pending') or [], 'Pendientes')
+        result = []
+        for row in rows(observations, 'Observaciones'):
+            warnings = row.get('warnings') or []
+            if not isinstance(warnings, list) or not all(isinstance(item, str) for item in warnings):
+                raise ValueError('Avisos de la observación inválidos.')
+            result.append(profile | row | {'scope': next((w for w in warnings if w.startswith('indicative_')), 'unclassified'),
+                'profile': row.get('profile', ''), 'transport_mode': row.get('transport_mode', 'flight'),
+                'sandbox': row.get('sandbox', False)})
+        return result
     raise ValueError('JSON sin filas o informe reconocible.')
 
 
@@ -124,7 +155,10 @@ def read_tables(name, data):
     except UnicodeDecodeError:
         text = data.decode('cp1252')
     if extension == 'json':
-        rows = report_rows(json.loads(text))
+        try:
+            rows = report_rows(json.loads(text))
+        except RecursionError as exc:
+            raise ValueError('JSON con demasiados niveles.') from exc
         if len(rows) > MAX_ROWS:
             raise ValueError('El archivo supera 20.000 observaciones.')
     elif extension in ('csv', 'tsv', 'txt'):
@@ -134,7 +168,10 @@ def read_tables(name, data):
                 delimiter = csv.Sniffer().sniff(text[:8192], delimiters=',;\t').delimiter
             except csv.Error:
                 delimiter = ','
-        rows = table_rows(csv.reader(StringIO(text), delimiter=delimiter))
+        try:
+            rows = table_rows(csv.reader(StringIO(text), delimiter=delimiter))
+        except csv.Error as exc:
+            raise ValueError('CSV mal formado o con una celda demasiado grande.') from exc
     else:
         raise ValueError('Admite XLSX, CSV, TSV, TXT tabular y JSON. Guarda los XLS antiguos como XLSX.')
     if not all(isinstance(row, dict) for row in rows):

@@ -48,3 +48,5 @@ Los duplicados con la misma serie, hora e importe se cuentan una sola vez y cons
 El requisito de vuelo directo (`direct`) forma parte de la agrupación: sí, no y desconocido se mantienen separados. Los JSON históricos conservan este dato y los CSV nuevos también lo exportan. Los CSV antiguos sin columna `direct` se agrupan como desconocidos; pueden asignarse columnas o valores por defecto desde el visor. No se deduce «sin escalas» de una ausencia de datos.
 
 El resumen CSV conserva ahora todos los campos de agrupación (incluidos perfil, viajeros, equipaje y requisito de directo), para que dos series distintas no se vuelvan indistinguibles al exportarlas.
+
+El análisis rechaza importes no finitos, negativos, superiores a 10^12 o con una representación numérica de más de 128 caracteres. Los archivos con estructuras inválidas se identifican en los avisos del histórico. Véase el [diagnóstico de robustez](diagnostic-2026-12-02.md).

@@ -1,6 +1,6 @@
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, replace
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import sqlite3
@@ -12,8 +12,13 @@ def now():
 
 
 def money(value):
-    result = Decimal(str(value))
-    if not result.is_finite() or result < 0:
+    if isinstance(value, bool) or len(str(value)) > 128:
+        raise ValueError('Invalid price')
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, TypeError) as exc:
+        raise ValueError('Invalid price') from exc
+    if not result.is_finite() or not 0 <= result <= Decimal('1e12'):
         raise ValueError('Invalid price')
     return result
 
@@ -31,15 +36,26 @@ class Search:
     currency: str = 'EUR'
 
     def __post_init__(self):
-        if self.origin not in AIRPORTS or self.destination not in AIRPORTS or self.origin == self.destination:
+        if (not isinstance(self.origin, str) or not isinstance(self.destination, str)
+                or self.origin not in AIRPORTS or self.destination not in AIRPORTS or self.origin == self.destination):
             raise ValueError('Choose two different airports from BCN, MAD and MTY')
-        dep = date.fromisoformat(self.departure)
+        def canonical(value):
+            if not isinstance(value, str):
+                raise ValueError('Use dates in YYYY-MM-DD format')
+            parsed = date.fromisoformat(value)
+            if parsed.isoformat() != value:
+                raise ValueError('Use dates in YYYY-MM-DD format')
+            return parsed
+        dep = canonical(self.departure)
         if dep < datetime.now(timezone.utc).date():
             raise ValueError('Departure is in the past')
-        if self.return_date and date.fromisoformat(self.return_date) < dep:
+        if self.return_date is not None and canonical(self.return_date) < dep:
             raise ValueError('Return precedes departure')
-        if not 1 <= self.adults <= 9 or min(self.cabin_bags, self.checked_bags) < 0:
-            raise ValueError('Invalid traveler/baggage counts')
+        if (any(type(value) is not int for value in (self.adults, self.cabin_bags, self.checked_bags))
+                or not 1 <= self.adults <= 9 or not 0 <= self.cabin_bags <= 9 or not 0 <= self.checked_bags <= 9):
+            raise ValueError('Traveler and baggage counts must be integers in range')
+        if type(self.direct) is not bool:
+            raise ValueError('Direct must be a boolean')
         if self.currency != 'EUR':
             raise ValueError('Initial implementation compares EUR only')
 
@@ -69,14 +85,26 @@ class Offer:
 
     def key(self):
         return hashlib.sha256(json.dumps([self.provider, self.reference, self.seller,
-            self.segments, self.baggage], sort_keys=True).encode()).hexdigest()
+            self.segments, self.baggage, self.currency, self.transport_mode, self.journey_leg], sort_keys=True).encode()).hexdigest()
+
+
+def aware_time(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
 
 
 def eligible(offer, search, sellers, ttl=300):
     reasons = list(offer.warnings)
     if offer.sandbox:
         reasons.append('sandbox')
-    review = sellers.get(offer.seller, {})
+    review = sellers.get(offer.seller, {}) if isinstance(sellers,dict) else {}
+    if not isinstance(review,dict):
+        review = {}
     if review.get('status') != 'approved':
         reasons.append('seller_reputation_unapproved')
     else:
@@ -84,11 +112,13 @@ def eligible(offer, search, sellers, ttl=300):
             age = (date.today() - date.fromisoformat(review['reviewed_at'])).days
             if not 0 <= age <= 90 or not review.get('evidence_url'):
                 reasons.append('seller_review_expired')
-        except (ValueError, KeyError):
+        except (ValueError, KeyError, TypeError):
             reasons.append('seller_review_missing')
     if offer.total is None:
         reasons.append('total_incomplete')
-    if not offer.verified_at or (datetime.now(timezone.utc) - datetime.fromisoformat(offer.verified_at)).total_seconds() > ttl:
+    verified = aware_time(offer.verified_at)
+    age = (datetime.now(timezone.utc) - verified).total_seconds() if verified is not None else None
+    if age is None or not 0 <= age <= ttl:
         reasons.append('not_freshly_revalidated')
     if offer.currency != search.currency:
         reasons.append('currency_mismatch')
@@ -96,9 +126,22 @@ def eligible(offer, search, sellers, ttl=300):
 
 
 def rank(offers, search, sellers):
-    unique = {o.key(): o for o in offers}
+    versions = {}
+    for offer in offers:
+        versions.setdefault(offer.key(), []).append(offer)
+    unique = []
+    minimum_time = datetime.min.replace(tzinfo=timezone.utc)
+    for candidates in versions.values():
+        latest = max(aware_time(item.observed_at) or minimum_time for item in candidates)
+        current = [item for item in candidates if (aware_time(item.observed_at) or minimum_time) == latest]
+        prices = {(money(item.amount), money(item.total) if item.total is not None else None) for item in current}
+        if len(prices) > 1:
+            # Equal identity/time with different prices is ambiguous, not a cheap winner.
+            unique.extend(replace(item, warnings=list(item.warnings) + ['conflicting_duplicate_reference']) for item in current)
+        else:
+            unique.append(max(current, key=lambda item: aware_time(item.verified_at) or minimum_time))
     accepted, pending = [], []
-    for o in unique.values():
+    for o in unique:
         reasons = eligible(o, search, sellers)
         item = o.public() | {'exclusion_reasons': reasons}
         (pending if reasons else accepted).append(item)

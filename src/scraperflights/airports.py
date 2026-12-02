@@ -7,7 +7,13 @@ AIRPORTS = {
 
 
 def destination_for(origin, destination=None):
-    return destination or ('BCN' if origin == 'MAD' else 'MAD')
+    if not isinstance(origin, str) or origin not in AIRPORTS:
+        raise ValueError('Origen inválido.')
+    if destination is None:
+        return 'BCN' if origin == 'MAD' else 'MAD'
+    if not isinstance(destination, str) or destination not in AIRPORTS or destination == origin:
+        raise ValueError('Destino inválido.')
+    return destination
 
 
 def direct_for(origin, destination, allow_stops=False, direct_only=False):
