@@ -1,5 +1,7 @@
 """Public Vueling route calendar. Monthly minima are indicative."""
 import gzip
+import zlib
+from http.client import HTTPException
 import re
 import time
 from urllib.parse import urlsplit
@@ -55,6 +57,7 @@ class VuelingWeb:
             return opener(request, timeout=self.client.timeout)
 
         def read_page(response):
+            self.fetch_diagnostics['http_status'] = getattr(response, 'status', 200)
             if response.headers.get('cf-mitigated') == 'challenge':
                 raise ProviderError('web_access_blocked')
             content_type = response.headers.get_content_type()
@@ -93,7 +96,11 @@ class VuelingWeb:
         except HTTPError as exc:
             self.fetch_diagnostics['http_status'] = exc.code
             raise ProviderError(f'http_{exc.code}') from None
-        except (URLError, TimeoutError, OSError, EOFError):
+        except (zlib.error, gzip.BadGzipFile, EOFError):
+            raise ProviderError('web_invalid_compression') from None
+        except HTTPException:
+            raise ProviderError('web_incomplete_response') from None
+        except (URLError, TimeoutError, OSError):
             raise ProviderError('web_network_error') from None
         finally:
             self.fetch_diagnostics['elapsed_ms'] = round((time.monotonic() - started) * 1000)

@@ -61,6 +61,8 @@ El visor admite `--output`, `--db` y `--port` para elegir carpetas y puerto. El 
 
 [Diagnóstico de fiabilidad del 2 de diciembre de 2026](docs/diagnostic-2026-12-02.md): 13 grupos de fallos corregidos, 88 pruebas y 500 mutaciones de entradas. Incluye contratos nuevos y límites de lo verificado.
 
+[Segunda revisión del 6 de diciembre de 2026](docs/diagnostic-2026-12-06.md): seis grupos adicionales en transporte HTTP, evidencia de precios y estado del visor; 94 pruebas en total.
+
 ## Validación
 
 ```cmd

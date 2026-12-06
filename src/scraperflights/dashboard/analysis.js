@@ -10,6 +10,7 @@
   let records = [];
   let pending = [];
   let revision = 0;
+  let epoch = 0;
   const fields = ['amount', 'observed_at', 'origin', 'destination', 'departure', 'return_date', 'currency',
     'provider', 'seller', 'transport_mode', 'journey_leg', 'scope', 'adults', 'cabin_bags', 'checked_bags',
     'profile', 'comparison_group', 'direct'];
@@ -51,20 +52,23 @@
     return box;
   }
   $('analysis-history').addEventListener('click', async event => {
+    const currentEpoch = epoch;
     event.target.disabled = true;
     status.textContent = 'Leyendo SQLite y los JSON de output…';
     try {
       const result = await post('/analysis/history', {});
+      if (currentEpoch !== epoch) return;
       if (records.length + result.records.length > 20000) throw new Error('El conjunto supera 20.000 filas. Vacía el análisis y selecciona menos datos.');
       records.push(...result.records);
       imports.replaceChildren(issues(result));
       status.textContent = result.records.length + ' filas leídas del histórico. Las duplicadas se eliminan al calcular.';
       await calculate();
-    } catch(error) { status.textContent = error.message; }
+    } catch(error) { if (currentEpoch === epoch) status.textContent = error.message; }
     finally { event.target.disabled = false; }
   });
   $('analysis-clear').addEventListener('click', () => {
     revision++;
+    epoch++;
     records = [];
     pending = [];
     imports.replaceChildren();
@@ -72,18 +76,21 @@
     status.textContent = 'Análisis vacío. Los archivos originales se conservan.';
   });
   $('analysis-upload').addEventListener('change', async event => {
+    const currentEpoch = epoch;
     const files = Array.from(event.target.files);
     event.target.value = '';
     for (const file of files) {
       try {
+        if (currentEpoch !== epoch) return;
         if (file.size > 8 * 1024 * 1024) throw new Error('El archivo supera 8 MB.');
         const bytes = new Uint8Array(await file.arrayBuffer());
         let binary = '';
         for (let i=0; i<bytes.length; i+=8192) binary += String.fromCharCode(...bytes.subarray(i,i+8192));
         const result = await post('/analysis/import', {name:file.name, content:btoa(binary)});
+        if (currentEpoch !== epoch) return;
         for (const tab of result.tables) pending.push({...tab, source:file.name + ' · ' + tab.name});
         status.textContent = 'Revisa las columnas antes de añadir los datos.';
-      } catch(error) { status.textContent = file.name + ' · ' + error.message; }
+      } catch(error) { if (currentEpoch === epoch) status.textContent = file.name + ' · ' + error.message; }
     }
     importNext();
   });
@@ -129,6 +136,7 @@
     form.append(grid,optional,preview,note,add,skip);
     form.addEventListener('submit',async event=>{
       event.preventDefault();add.disabled=true;
+      const currentEpoch = epoch;
       const mapping={},defaults={};
       for(const [field,control] of Object.entries(controls)) {
         mapping[field]=control.select.value || '__unmapped__';
@@ -136,6 +144,7 @@
       }
       try {
         const result=await post('/analysis/normalize',{rows:tab.rows,mapping,defaults,source:tab.source,epoch:tab.excel_epoch});
+        if (currentEpoch !== epoch || pending[0] !== tab) return;
         if(records.length+result.records.length>20000)throw new Error('El conjunto supera 20.000 filas.');
         records.push(...result.records);
         pending.shift();
@@ -143,7 +152,7 @@
         status.textContent=result.records.length+' filas añadidas. '+result.rejected.length+' filas excluidas.';
         await calculate();
         if(pending.length)importNext();
-      } catch(error){status.textContent=error.message;}
+      } catch(error){if (currentEpoch === epoch && pending[0] === tab) status.textContent=error.message;}
       finally{add.disabled=false;}
     });
     box.append(form);
@@ -200,7 +209,7 @@
     const toolbar=el('div',null,'toolbar');toolbar.append(filter,select);box.append(toolbar);
     const selected=el('div');box.append(selected);
     function show(){
-      const group=result.groups[Number(select.value)];
+      const group=select.selectedIndex < 0 ? null : result.groups[Number(select.value)];
       selected.replaceChildren();
       if(!group){selected.append(el('p','Sin series para este filtro.'));return;}
       stats(selected,[['Primer precio',price(group.first,group.currency),'Base de comparación'],

@@ -25,14 +25,14 @@ def safe_link(value, base):
 
 
 def euro(text):
-    # Currency must be stated on this property, not inferred from the requested URL.
-    for pattern in (r'€\s*(\d[\d.,\s\u00a0\u202f]*)', r'(\d[\d.,\s\u00a0\u202f]*)\s*(?:€|EUR)'):
-        match = re.search(pattern,text)
-        if match:
-            value = amount(match[1].strip())
-            if value is not None:
-                return value
-    return None
+    # Accept a single unambiguous EUR price, not a range or several card prices.
+    if re.search(r'[-–—]\s*(?:€\s*)?\d', text):
+        return None
+    number = r'(?:\d{1,3}(?:[.\s\u00a0\u202f]\d{3})+(?:,\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:[.,]\d{1,2})?)'
+    pattern = re.compile(r'(?<![\w.,-])(?:€\s*(' + number + r')|(' + number + r')\s*(?:€|EUR)(?![A-Za-z]))')
+    prices = {value for match in pattern.finditer(text)
+              if (value := amount(match[1] or match[2])) is not None}
+    return next(iter(prices)) if len(prices) == 1 else None
 
 
 def rating(row):
@@ -71,6 +71,9 @@ def property_row(row, provider, search, base, offer=None):
         price = euro(str(row['priceRange']))
         if price is not None:
             currency = 'EUR'
+            # Discard conditions from an offer whose price could not be read.
+            offer = {}
+            basis = 'unknown'
     checkin, checkout = offer.get('checkinDate'),offer.get('checkoutDate')
     date_match = (checkin,checkout) == (search.checkin,search.checkout)
     occupancy_match = type(offer.get('adults')) is int and type(offer.get('rooms')) is int and (offer['adults'],offer['rooms']) == (search.adults,search.rooms)
@@ -169,8 +172,10 @@ def html_properties(html, provider, search, base):
         record=property_row(data,provider,search,base)
         if not record:continue
         record['extraction_method']='html_property_card'
-        if price is not None:
+        if price_node is not None:
             record['price_text']=price_node.text()[:300]
+            if price is None:record['warnings'].append('price_not_unambiguous')
+        if price is not None:
             record.update(amount=str(price),currency='EUR',price_basis='night' if trip_card and re.search(r'\b1\s+noche\b',price_node.text(),re.I) else 'unknown')
             if record['price_basis']=='unknown':record['warnings'].append('price_basis_unknown')
         result.append(record)
